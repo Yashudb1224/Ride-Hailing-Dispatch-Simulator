@@ -1,0 +1,6 @@
+dispatch_sim
+dispatch_sim.exe
+*.o
+data/osm_raw.json
+bench_*.txt
+scale.txt

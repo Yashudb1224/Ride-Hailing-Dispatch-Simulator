@@ -1,0 +1,15 @@
+# name               lat        lon        trips_start_am  trips_start_pm  spread_m
+# Residential areas send riders out in the morning; business and transit
+# hubs send them home in the evening. Weights are relative.
+Majestic_KSR_Station 12.9767 77.5713 3.0 3.5 450
+MG_Road              12.9756 77.6066 1.5 4.0 500
+Cubbon_Vidhana_Soudha 12.9796 77.5906 1.0 3.0 450
+Shivajinagar         12.9857 77.6057 1.5 2.0 400
+Indiranagar          12.9719 77.6412 3.0 2.5 600
+Koramangala          12.9352 77.6245 3.5 3.0 700
+Domlur               12.9609 77.6387 1.0 2.5 450
+Jayanagar            12.9250 77.5838 3.5 1.5 650
+Basavanagudi         12.9426 77.5737 2.5 1.0 550
+Malleshwaram         13.0035 77.5700 3.0 1.5 550
+Richmond_Town        12.9650 77.6000 1.0 1.5 400
+Ulsoor               12.9817 77.6286 1.5 1.5 450

@@ -1,0 +1,118 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Dispatch Simulator</title>
+<link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Instrument+Sans:wght@400;500&display=swap">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<aside id="panel">
+  <header>
+    <h1>Dispatch Simulator</h1>
+    <p class="sub">Central Bengaluru, real roads from OpenStreetMap</p>
+  </header>
+
+  <div class="clock">
+    <div>
+      <div id="clock">--:--</div>
+      <div id="traffic" class="sub"></div>
+    </div>
+    <div class="btns">
+      <button id="pause">Pause</button>
+      <button id="reset" title="Restart from the same seed">Restart</button>
+    </div>
+  </div>
+
+  <section>
+    <h2>Fleet and demand</h2>
+    <label>Drivers <output id="o-drivers"></output>
+      <input type="range" id="drivers" min="100" max="20000" step="100"></label>
+    <label>Requests per hour <output id="o-demand"></output>
+      <input type="range" id="demand" min="500" max="40000" step="500"></label>
+    <label>Surge sensitivity <output id="o-surge"></output>
+      <input type="range" id="surge" min="0" max="3" step="0.1"></label>
+    <label>Simulation speed <output id="o-speed"></output>
+      <input type="range" id="speed" min="1" max="200" step="1"></label>
+  </section>
+
+  <section>
+    <h2>Dispatcher</h2>
+    <label>Algorithm
+      <select id="algo">
+        <option value="nearest">Nearest driver</option>
+        <option value="batch-hungarian">Batched, Hungarian</option>
+        <option value="batch-greedy">Batched, greedy</option>
+      </select></label>
+    <label>Batch window <output id="o-batch"></output>
+      <input type="range" id="batch" min="1" max="30" step="1"></label>
+    <label>Spatial index
+      <select id="index">
+        <option value="grid">Uniform grid</option>
+        <option value="quadtree">Quadtree</option>
+      </select></label>
+    <label class="check"><input type="checkbox" id="rebalance"> Move idle drivers toward demand</label>
+  </section>
+
+  <section>
+    <h2>Compare</h2>
+    <p class="hint">Runs a second map with the same riders, so you can see which algorithm does better.</p>
+    <label>Second algorithm
+      <select id="algoB">
+        <option value="nearest">Nearest driver</option>
+        <option value="batch-hungarian">Batched, Hungarian</option>
+        <option value="batch-greedy">Batched, greedy</option>
+      </select></label>
+    <button id="compare" class="primary wide">Compare side by side</button>
+  </section>
+
+  <section>
+    <h2>Fares in ₹</h2>
+    <div class="grid3">
+      <label>Base<input type="number" id="base_fare" step="5" min="0"></label>
+      <label>Per km<input type="number" id="per_km" step="1" min="0"></label>
+      <label>Per min<input type="number" id="per_min" step="0.5" min="0"></label>
+    </div>
+  </section>
+
+  <section>
+    <h2>Map</h2>
+    <label class="check"><input type="checkbox" id="l-surge" checked> Surge zones</label>
+    <label class="check"><input type="checkbox" id="l-demand"> Demand</label>
+    <label class="check"><input type="checkbox" id="l-hot" checked> Area names</label>
+    <ul class="legend">
+      <li><i style="background:var(--idle)"></i>Idle</li>
+      <li><i style="background:var(--pickup)"></i>Going to pickup</li>
+      <li><i style="background:var(--trip)"></i>On a trip</li>
+      <li><i style="background:var(--repos)"></i>Moving to demand</li>
+      <li><i class="sq" style="background:var(--rider)"></i>Rider waiting</li>
+      <li><i class="sq" style="background:var(--assigned)"></i>Driver on the way</li>
+    </ul>
+  </section>
+
+  <p id="conn" class="conn">Connecting</p>
+</aside>
+
+<main>
+  <div id="maps">
+    <div class="mapwrap"><div id="mapA" class="map"></div><div class="tag" id="tagA"></div></div>
+    <div class="mapwrap hidden" id="wrapB"><div id="mapB" class="map"></div><div class="tag" id="tagB"></div></div>
+  </div>
+  <div id="stats"></div>
+  <div id="charts">
+    <figure><figcaption>Average wait, minutes</figcaption><canvas id="c-wait"></canvas></figure>
+    <figure><figcaption>Drivers busy, %</figcaption><canvas id="c-util"></canvas></figure>
+    <figure><figcaption>Driver earnings, ₹ per hour</figcaption><canvas id="c-earn"></canvas></figure>
+    <figure><figcaption>Riders waiting</figcaption><canvas id="c-queue"></canvas></figure>
+  </div>
+</main>
+
+<script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.1/dist/chart.umd.min.js"></script>
+<script src="app.js"></script>
+</body>
+</html>
