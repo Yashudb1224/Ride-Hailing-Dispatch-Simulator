@@ -1,5 +1,6 @@
 // Frontend for the dispatch simulator: decodes binary delta frames from the
-// C server and draws thousands of agents on a canvas over a Leaflet map.
+// C server and draws thousands of agents (cars and rider pins) on a canvas
+// over a Leaflet map.
 'use strict';
 
 const STATE_COLOR = ['#1f9a55', '#d48806', '#2563eb', '#0e9aa4']; // idle, pickup, trip, repositioning
@@ -15,7 +16,7 @@ const layers = { surge: true, demand: false, hot: true };
 
 function makeWorld() {
   return {
-    cap: 0, lat: null, lon: null, plat: null, plon: null, st: null, alive: null,
+    cap: 0, lat: null, lon: null, plat: null, plon: null, st: null, alive: null, ang: null,
     riders: new Map(), frameAt: 0, zones: null, metrics: null, map: null, canvas: null, hotLayer: null,
   };
 }
@@ -27,7 +28,7 @@ function ensure(w, n) {
   const grow = (a, T) => { const b = new T(cap); if (a) b.set(a); return b; };
   w.lat = grow(w.lat, Float32Array); w.lon = grow(w.lon, Float32Array);
   w.plat = grow(w.plat, Float32Array); w.plon = grow(w.plon, Float32Array);
-  w.st = grow(w.st, Uint8Array); w.alive = grow(w.alive, Uint8Array);
+  w.st = grow(w.st, Uint8Array); w.alive = grow(w.alive, Uint8Array); w.ang = grow(w.ang, Float32Array);
   w.cap = cap;
 }
 
@@ -99,31 +100,106 @@ function draw(w) {
     }
   }
 
-  // riders (squares)
-  const rs = z >= 15 ? 5 : z >= 13 ? 4 : 3;
+  const t = Math.min(1, (performance.now() - w.frameAt) / FRAME_MS);
+  const size = map.getSize();
+  const cs = z >= 16 ? 22 : z >= 15 ? 18 : z >= 14 ? 14 : z >= 13 ? 11 : 8;   // car length, px
+  const ps = z >= 16 ? 22 : z >= 15 ? 18 : z >= 14 ? 15 : z >= 13 ? 12 : 9;   // rider pin height, px
+
+  // drivers: small cars pointing the way they drive, interpolated between frames
+  for (let i = 0; i < w.cap; i++) {
+    if (!w.alive[i]) continue;
+    const la = w.plat[i] + (w.lat[i] - w.plat[i]) * t, lo = w.plon[i] + (w.lon[i] - w.plon[i]) * t;
+    const p = map.latLngToContainerPoint([la, lo]);
+    if (p.x < -cs || p.y < -cs || p.x > size.x + cs || p.y > size.y + cs) continue;
+    const img = carSprite(w.st[i], cs, dpr), a = w.ang[i], c = Math.cos(a), s = Math.sin(a);
+    ctx.setTransform(dpr * c, dpr * s, -dpr * s, dpr * c, dpr * p.x, dpr * p.y);
+    ctx.drawImage(img, -img.cssW / 2, -img.cssH / 2, img.cssW, img.cssH);
+  }
+  ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+
+  // riders: person pins, drawn on top so waiting riders are never hidden
   for (const [, r] of w.riders) {
     const p = map.latLngToContainerPoint([r.lat, r.lon]);
-    ctx.fillStyle = RIDER_COLOR[r.kind] || '#d93a2b';
-    ctx.fillRect(p.x - rs / 2, p.y - rs / 2, rs, rs);
+    if (p.x < -ps || p.y < -ps || p.x > size.x + ps || p.y > size.y + ps) continue;
+    const img = pinSprite(r.kind, ps, dpr);
+    ctx.drawImage(img, p.x - img.cssW / 2, p.y - img.cssH, img.cssW, img.cssH);   // pin tip on the spot
   }
+}
 
-  // drivers (dots), interpolated between frames for smooth motion
-  const t = Math.min(1, (performance.now() - w.frameAt) / FRAME_MS);
-  const ds = z >= 15 ? 3.2 : z >= 13 ? 2.4 : 1.6;
-  const size = map.getSize();
-  for (let s = 0; s < 4; s++) {
-    ctx.fillStyle = STATE_COLOR[s];
-    ctx.beginPath();
-    for (let i = 0; i < w.cap; i++) {
-      if (!w.alive[i] || w.st[i] !== s) continue;
-      const la = w.plat[i] + (w.lat[i] - w.plat[i]) * t, lo = w.plon[i] + (w.lon[i] - w.plon[i]) * t;
-      const p = map.latLngToContainerPoint([la, lo]);
-      if (p.x < -5 || p.y < -5 || p.x > size.x + 5 || p.y > size.y + 5) continue;
-      ctx.moveTo(p.x + ds, p.y);
-      ctx.arc(p.x, p.y, ds, 0, 6.2832);
-    }
-    ctx.fill();
+// ---------- icons (pre-rendered once per colour and size, then stamped) ----------
+const sprites = new Map();
+
+function makeCanvas(wCss, hCss, dpr) {
+  const c = document.createElement('canvas');
+  c.width = Math.ceil(wCss * dpr); c.height = Math.ceil(hCss * dpr);
+  c.cssW = wCss; c.cssH = hCss;
+  const g = c.getContext('2d');
+  g.scale(dpr, dpr);
+  return [c, g];
+}
+
+function roundRect(g, x, y, w, h, r) {
+  g.beginPath();
+  g.moveTo(x + r, y); g.lineTo(x + w - r, y); g.quadraticCurveTo(x + w, y, x + w, y + r);
+  g.lineTo(x + w, y + h - r); g.quadraticCurveTo(x + w, y + h, x + w - r, y + h);
+  g.lineTo(x + r, y + h); g.quadraticCurveTo(x, y + h, x, y + h - r);
+  g.lineTo(x, y + r); g.quadraticCurveTo(x, y, x + r, y);
+  g.closePath();
+}
+
+// top-down car, nose pointing up (north before rotation)
+function carSprite(state, len, dpr) {
+  const key = `c${state}-${len}-${dpr}`;
+  let c = sprites.get(key);
+  if (c) return c;
+  const wid = Math.round(len * 0.56), pad = 2;
+  let g;
+  [c, g] = makeCanvas(wid + pad * 2, len + pad * 2, dpr);
+  const x = pad, y = pad, r = Math.max(1.5, wid * 0.32);
+  roundRect(g, x, y, wid, len, r);
+  g.fillStyle = STATE_COLOR[state] || '#666';
+  g.fill();
+  g.lineWidth = len >= 14 ? 1.4 : 1;
+  g.strokeStyle = '#ffffff';
+  g.stroke();
+  if (len >= 10) {
+    g.fillStyle = 'rgba(255,255,255,0.85)';
+    roundRect(g, x + wid * 0.16, y + len * 0.2, wid * 0.68, len * 0.17, 1.2);   // windscreen
+    g.fill();
+    g.fillStyle = 'rgba(255,255,255,0.55)';
+    roundRect(g, x + wid * 0.2, y + len * 0.72, wid * 0.6, len * 0.11, 1);     // rear window
+    g.fill();
   }
+  sprites.set(key, c);
+  return c;
+}
+
+// map pin with a person inside: red = waiting, orange = a driver is coming
+function pinSprite(kind, h, dpr) {
+  const key = `p${kind}-${h}-${dpr}`;
+  let c = sprites.get(key);
+  if (c) return c;
+  const wid = Math.round(h * 0.78), pad = 1.5;
+  let g;
+  [c, g] = makeCanvas(wid + pad * 2, h + pad * 2, dpr);
+  const cx = pad + wid / 2, R = wid / 2, cy = pad + R, tip = pad + h;
+  g.beginPath();
+  g.moveTo(cx, tip);
+  g.bezierCurveTo(cx - R * 0.35, tip - R * 0.7, cx - R, cy + R * 0.55, cx - R, cy);
+  g.arc(cx, cy, R, Math.PI, 0);
+  g.bezierCurveTo(cx + R, cy + R * 0.55, cx + R * 0.35, tip - R * 0.7, cx, tip);
+  g.closePath();
+  g.fillStyle = RIDER_COLOR[kind] || RIDER_COLOR[1];
+  g.fill();
+  g.lineWidth = h >= 14 ? 1.4 : 1;
+  g.strokeStyle = '#ffffff';
+  g.stroke();
+  // person: head and shoulders
+  g.fillStyle = '#ffffff';
+  g.beginPath(); g.arc(cx, cy - R * 0.28, R * 0.26, 0, Math.PI * 2); g.fill();
+  g.beginPath(); g.arc(cx, cy + R * 0.48, R * 0.46, Math.PI, 0); g.closePath(); g.fill();
+  sprites.set(key, c);
+  return c;
 }
 
 function loop() {
@@ -154,6 +230,10 @@ function onFrame(buf) {
     if (s === 4) { w.alive[id] = 0; continue; } // offline
     const jump = !w.alive[id] || full || Math.abs(w.lat[id] - la) > 0.01 || Math.abs(w.lon[id] - lo) > 0.01;
     if (jump) { w.plat[id] = la; w.plon[id] = lo; }
+    else {   // heading from the last position: 0 = north, clockwise on screen
+      const dla = la - w.lat[id], dlo = (lo - w.lon[id]) * Math.cos(la * Math.PI / 180);
+      if (dla * dla + dlo * dlo > 1e-11) w.ang[id] = Math.atan2(dlo, dla);
+    }
     w.lat[id] = la; w.lon[id] = lo; w.st[id] = s; w.alive[id] = 1;
   }
   for (let k = 0; k < ne; k++, o += 13) {

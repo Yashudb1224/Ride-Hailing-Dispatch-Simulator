@@ -66,8 +66,8 @@ button.wide { width: 100%; margin: 2px 0 16px; }
 .grid3 label { margin-bottom: 16px; font-size: 13px; }
 .hint { color: var(--muted); font-size: 13px; margin: -6px 0 14px; }
 .legend { list-style: none; padding: 0; margin: 14px 0 12px; display: grid; grid-template-columns: 1fr 1fr; gap: 8px 12px; font-size: 13px; color: var(--muted); }
-.legend i { display: inline-block; width: 8px; height: 8px; border-radius: 50%; margin-right: 7px; }
-.legend i.sq { border-radius: 1px; }
+.legend li { display: flex; align-items: center; gap: 8px; }
+.legend .ico { width: 14px; height: 18px; flex: none; filter: drop-shadow(0 0 0.5px rgba(31,30,28,.5)); }
 .conn { margin: 8px 0 0; padding-top: 14px; border-top: 1px solid var(--line); font-size: 13px; color: var(--muted);
   display: flex; align-items: center; gap: 8px; }
 .conn::before { content: ""; width: 6px; height: 6px; border-radius: 50%; background: var(--faint); }
