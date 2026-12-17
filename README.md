@@ -40,7 +40,7 @@ Other modes:
 ```
 
 Options: `--drivers N --demand REQ_PER_HOUR --seed N --start HOUR --index grid|quadtree
---algo nearest|batch-hungarian|batch-greedy --surge X --batch SECONDS --no-rebalance --port N`.
+--algo nearest|batch-hungarian --surge X --batch SECONDS --no-rebalance --port N`.
 
 ## What happens each tick (1 tick = 1 simulated second)
 
@@ -64,7 +64,7 @@ Options: `--drivers N --demand REQ_PER_HOUR --seed N --start HOUR --index grid|q
 | Pricing many drivers at once | **Reverse Dijkstra** from the rider, stops when every candidate driver is reached | `src/route.c` |
 | Route cache | **Hash map + LRU doubly linked list** (8,192 routes) | `src/route.c` |
 | Request intake | **FIFO ring buffer** | `src/ringq.h` |
-| Batched matching | **Cost matrix + Hungarian method** O(n²m), or **greedy** over sorted pairs | `src/hungarian.c` |
+| Batched matching | **Cost matrix + Hungarian method** O(n²m); a large backlog is solved in chunks of 150 riders | `src/hungarian.c`, `src/sim.c` |
 | Surge pricing | **Array of zone counters**, updated in O(1) on every state change | `src/sim.c` |
 | Demand hotspots | **Prefix sums + binary search** for weighted random choice | `src/sim.c` |
 | Reproducibility | **Seeded PCG32** generator, separate streams for demand, fleet and behaviour | `src/util.h` |
@@ -78,9 +78,8 @@ Options: `--drivers N --demand REQ_PER_HOUR --seed N --start HOUR --index grid|q
   shortest *road* time among the 8 closest drivers.
 - **batch-hungarian**: requests collect for a few seconds (default 5). Then a
   riders × drivers matrix of pickup times is solved so the total wait is as low
-  as possible.
-- **batch-greedy**: the same batch, solved by repeatedly taking the cheapest
-  remaining rider-driver pair. It's faster and close to optimal.
+  as possible. Hungarian is O(n²m), so when the queue is long the batch is solved
+  in chunks of 150 riders, each chunk seeing only the drivers still free.
 
 Comparison mode in the browser runs two algorithms side by side on **identical
 riders** (same seed, same arrival times, origins, destinations and patience).
@@ -99,24 +98,20 @@ morning rush, 07:30 to 10:30, with 1,500 drivers and the same 14,087 ride reques
 | Algorithm | Completed | Avg wait | Median wait | p90 wait | Cancelled | Refused price | Drivers busy | ₹ per driver-hour |
 |---|---|---|---|---|---|---|---|---|
 | nearest | 7,649 | 9.7 min | 9.8 min | 19.8 min | 2.9% | 31.8% | 87.0% | 283 |
-| batch-hungarian | 9,033 | 4.8 min | 3.9 min | 10.4 min | 5.3% | 19.9% | 86.8% | 306 |
-| batch-greedy | 9,075 | 4.7 min | 3.8 min | 10.3 min | 5.2% | 20.0% | 86.6% | 307 |
+| batch-hungarian | 9,044 | 4.8 min | 3.9 min | 10.3 min | 5.3% | 19.9% | 86.8% | 308 |
 
 **Batched matching cut the average wait by about 50% and completed 18% more trips
 than nearest-driver, with the same fleet and the same riders.** Shorter pickups free
 drivers sooner, which keeps surge lower, so fewer riders refuse the price.
 
-Greedy batching is within 1% of the Hungarian optimum here. That is because in a
-5-second batch most riders have their own nearby drivers, so there are few conflicts
-to resolve.
-
-Speed of the C core (nearest-driver dispatch, uniform grid, on the full Bengaluru
-map with 78,927 intersections):
+Speed of the C core (batched Hungarian, uniform grid, full Bengaluru map with
+78,927 intersections). The whole 3-hour benchmark with 1,500 drivers runs 74x
+faster than real time. During the busiest half hour (`--scale N --start 8.5`):
 
 | Fleet | Simulated per real second |
 |---|---|
-| 1,500 drivers (whole 3 h run) | 76x real time (quadtree: 193x) |
-| 5,000 drivers | 59x real time |
+| 1,500 drivers | 66x real time |
+| 5,000 drivers | 33x real time |
 | 20,000 drivers | 16x real time |
 
 Grid and quadtree give nearly identical dispatch results, because both return the

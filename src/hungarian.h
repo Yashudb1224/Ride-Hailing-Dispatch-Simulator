@@ -10,8 +10,5 @@
 #define INF_COST 1e9
 void hungarian(const double *cost, int n, int m, int *assign);
 
-/* Greedy approximation: sort all allowed pairs, take the cheapest pair
- * whose rider and driver are both still free. O(P log P). */
-void greedy_assign(const double *cost, int n, int m, int *assign);
 
 #endif

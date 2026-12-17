@@ -7,7 +7,7 @@ const STATE_COLOR = ['#1f9a55', '#d48806', '#2563eb', '#0e9aa4']; // idle, picku
 const RIDER_COLOR = { 1: '#d93a2b', 2: '#e9771a' };                  // waiting, driver on the way
 const FRAME_MS = 100;
 const $ = (id) => document.getElementById(id);
-const NICE = { 'nearest': 'Nearest driver', 'batch-hungarian': 'Batched, Hungarian', 'batch-greedy': 'Batched, greedy' };
+const NICE = { 'nearest': 'Nearest driver', 'batch-hungarian': 'Batched, Hungarian' };
 const nice = (a) => NICE[a] || a;
 
 let ws = null, info = null, compare = false;

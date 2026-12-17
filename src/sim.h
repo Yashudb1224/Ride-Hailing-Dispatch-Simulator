@@ -9,7 +9,7 @@
 #include "ringq.h"
 #include "util.h"
 
-enum { ALG_NEAREST = 0, ALG_BATCH_HUNGARIAN = 1, ALG_BATCH_GREEDY = 2, ALG_COUNT };
+enum { ALG_NEAREST = 0, ALG_BATCH_HUNGARIAN = 1, ALG_COUNT };
 enum { D_IDLE = 0, D_TO_PICKUP = 1, D_ON_TRIP = 2, D_REPOSITION = 3, D_OFFLINE = 4 };
 enum { R_FREE = 0, R_WAITING = 1, R_ASSIGNED = 2, R_RIDING = 3 };
 enum { EV_RIDER_REMOVE = 0, EV_RIDER_ADD = 1, EV_RIDER_ASSIGNED = 2 };

@@ -1,13 +1,14 @@
 #include "sim.h"
 #include "hungarian.h"
 
-const char *ALG_NAMES[ALG_COUNT] = { "nearest", "batch-hungarian", "batch-greedy" };
+const char *ALG_NAMES[ALG_COUNT] = { "nearest", "batch-hungarian" };
 
 #define KNN_NEAREST 8
 #define KNN_BATCH 10
 #define SEARCH_RADIUS 4000.0f      /* metres, straight line */
 #define ETA_CUTOFF 1500.0f         /* free-flow seconds */
 #define MAX_BATCH 400
+#define HUNG_CHUNK 150
 
 void params_default(Params *p) {
     p->drivers = 1500;
@@ -406,11 +407,10 @@ static void dispatch_nearest(World *w) {
     }
 }
 
-static void dispatch_batch(World *w, int use_hungarian) {
-    int n = w->queue.n;
-    if (n == 0 || w->idx.count == 0) return;
-    if (n > MAX_BATCH) n = MAX_BATCH;
-    int *rid = xmalloc(sizeof(int) * n);
+/* Solve one chunk of riders with the Hungarian method. Riders are
+ * matched only to their KNN_BATCH nearest free drivers; any other pair
+ * gets INF_COST. asg[i] receives the driver id, or -1. */
+static void solve_chunk(World *w, const int *rid, int n, int *asg) {
     int *cid = xmalloc(sizeof(int) * n * KNN_BATCH);
     float *ceta = xmalloc(sizeof(float) * n * KNN_BATCH);
     int *cn = xmalloc(sizeof(int) * n);
@@ -425,37 +425,52 @@ static void dispatch_batch(World *w, int use_hungarian) {
     }
     w->colcur++;
     for (int i = 0; i < n; i++) {
-        rid[i] = rq_pop(&w->queue);
+        asg[i] = -1;
         cn[i] = candidates(w, rid[i], KNN_BATCH, cid + i * KNN_BATCH, ceta + i * KNN_BATCH);
         for (int j = 0; j < cn[i]; j++) {
             int dd = cid[i * KNN_BATCH + j];
             if (w->colstamp[dd] != w->colcur) { w->colstamp[dd] = w->colcur; w->colmap[dd] = m; cols[m++] = dd; }
         }
     }
-    int *asg = xmalloc(sizeof(int) * n);
     if (m > 0) {
         double *cost = xmalloc(sizeof(double) * (size_t)n * m);
+        int *col = xmalloc(sizeof(int) * n);
         for (size_t k = 0; k < (size_t)n * m; k++) cost[k] = INF_COST;
         for (int i = 0; i < n; i++)
             for (int j = 0; j < cn[i]; j++) {
                 float e = ceta[i * KNN_BATCH + j];
                 if (e >= 0) cost[(size_t)i * m + w->colmap[cid[i * KNN_BATCH + j]]] = e;
             }
-        /* Hungarian is O(n^2 m); fall back to greedy for huge backlogs */
-        double work = (double)n * n * m;
-        if (use_hungarian && work < 4e7) hungarian(cost, n, m, asg);
-        else greedy_assign(cost, n, m, asg);
+        hungarian(cost, n, m, col);
         for (int i = 0; i < n; i++)
-            if (asg[i] >= 0) assign(w, cols[asg[i]], rid[i], (float)cost[(size_t)i * m + asg[i]]);
-        free(cost);
-    } else {
-        for (int i = 0; i < n; i++) asg[i] = -1;
+            if (col[i] >= 0) {
+                asg[i] = cols[col[i]];
+                assign(w, asg[i], rid[i], (float)cost[(size_t)i * m + col[i]]);
+            }
+        free(cost); free(col);
+    }
+    free(cid); free(ceta); free(cn); free(cols);
+}
+
+static void dispatch_batch(World *w) {
+    int n = w->queue.n;
+    if (n == 0 || w->idx.count == 0) return;
+    if (n > MAX_BATCH) n = MAX_BATCH;
+    int *rid = xmalloc(sizeof(int) * n);
+    int *asg = xmalloc(sizeof(int) * n);
+    for (int i = 0; i < n; i++) rid[i] = rq_pop(&w->queue);
+    /* Hungarian is O(n^2 m), so a large backlog is solved in chunks of
+     * HUNG_CHUNK riders; later chunks see the drivers still free. */
+    for (int s = 0; s < n; s += HUNG_CHUNK) {
+        int k = n - s < HUNG_CHUNK ? n - s : HUNG_CHUNK;
+        if (w->idx.count == 0) { for (int i = s; i < n; i++) asg[i] = -1; break; }
+        solve_chunk(w, rid + s, k, asg + s);
     }
     /* unmatched riders go back in the queue, oldest first */
     int rest = w->queue.n;
     for (int i = 0; i < n; i++) if (asg[i] < 0) rq_push(&w->queue, rid[i]);
     for (int i = 0; i < rest; i++) rq_push(&w->queue, rq_pop(&w->queue));
-    free(rid); free(cid); free(ceta); free(cn); free(cols); free(asg);
+    free(rid); free(asg);
 }
 
 /* ---------------- surge pricing + driver behaviour ---------------- */
@@ -616,7 +631,7 @@ void world_step(World *w) {
 
     double t0 = now_seconds();
     if (w->p.algo == ALG_NEAREST) dispatch_nearest(w);
-    else if (w->tick % w->p.batch_window == 0) dispatch_batch(w, w->p.algo == ALG_BATCH_HUNGARIAN);
+    else if (w->tick % w->p.batch_window == 0) dispatch_batch(w);
     w->dispatch_time += now_seconds() - t0;
     w->dispatch_rounds++;
 

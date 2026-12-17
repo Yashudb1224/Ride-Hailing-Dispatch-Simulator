@@ -36,7 +36,7 @@ static void hung_core(const double *a, int n, int m, int *row_to_col) {
 
 void hungarian(const double *cost, int n, int m, int *assign) {
     for (int i = 0; i < n; i++) assign[i] = -1;
-    if (n == 0 || m == 0) return;
+    if (n <= 0 || m <= 0) return;
     if (n <= m) {
         hung_core(cost, n, m, assign);
     } else {
@@ -50,26 +50,4 @@ void hungarian(const double *cost, int n, int m, int *assign) {
     }
     for (int i = 0; i < n; i++)
         if (assign[i] >= 0 && cost[(size_t)i * m + assign[i]] >= INF_COST) assign[i] = -1;
-}
-
-typedef struct { double c; int i, j; } Pair;
-static int cmp_pair(const void *a, const void *b) {
-    double x = ((const Pair *)a)->c, y = ((const Pair *)b)->c;
-    return (x > y) - (x < y);
-}
-
-void greedy_assign(const double *cost, int n, int m, int *assign) {
-    for (int i = 0; i < n; i++) assign[i] = -1;
-    int np = 0;
-    for (size_t k = 0; k < (size_t)n * m; k++) if (cost[k] < INF_COST) np++;
-    Pair *ps = xmalloc(sizeof(Pair) * (np ? np : 1));
-    np = 0;
-    for (int i = 0; i < n; i++)
-        for (int j = 0; j < m; j++)
-            if (cost[(size_t)i * m + j] < INF_COST) ps[np++] = (Pair){cost[(size_t)i * m + j], i, j};
-    qsort(ps, np, sizeof(Pair), cmp_pair);
-    char *taken = xcalloc(m, 1);
-    for (int k = 0; k < np; k++)
-        if (assign[ps[k].i] < 0 && !taken[ps[k].j]) { assign[ps[k].i] = ps[k].j; taken[ps[k].j] = 1; }
-    free(ps); free(taken);
 }
